@@ -1,5 +1,6 @@
 #%% modules
 
+import atexit
 import cv2
 import io
 import os
@@ -7,14 +8,19 @@ import sys
 import webbrowser
 
 from dataclasses import make_dataclass
-from contextlib import redirect_stdout
-from pkg_resources import resource_filename
+from contextlib import ExitStack, redirect_stdout
+from importlib.resources import as_file, files
+from pathlib import Path
 import ruamel.yaml
 
 from phenopype import _vars
 from phenopype import config
 from phenopype import decorators
 from phenopype import utils_lowlevel as ul
+
+
+_RESOURCE_STACK = None
+_CACHED_COLOURS_PATH = None
 
 
 #%% functions
@@ -91,8 +97,23 @@ def load_image(path, mode="unchanged", **kwargs):
 
 def print_colours():
 
-    colours_path = os.path.join(resource_filename("phenopype", "assets"), "wc3_colours.html")
-    webbrowser.open_new_tab(colours_path)
+    global _RESOURCE_STACK, _CACHED_COLOURS_PATH
+
+    colours_resource = files("phenopype").joinpath("assets").joinpath("wc3_colours.html")
+    if isinstance(colours_resource, Path):
+        colours_path = colours_resource
+    else:
+        # The browser may read the extracted file after open_new_tab returns.
+        if _CACHED_COLOURS_PATH is None or not os.path.isfile(_CACHED_COLOURS_PATH):
+            if _RESOURCE_STACK is None:
+                _RESOURCE_STACK = ExitStack()
+                atexit.register(_RESOURCE_STACK.close)
+            _CACHED_COLOURS_PATH = _RESOURCE_STACK.enter_context(
+                as_file(colours_resource)
+            )
+        colours_path = _CACHED_COLOURS_PATH
+
+    webbrowser.open_new_tab(os.fspath(colours_path))
 
 
 def resize_image(
